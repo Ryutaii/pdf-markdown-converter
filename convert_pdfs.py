@@ -17,6 +17,7 @@ After all conversions, prepare_notebooklm.py is called automatically to
 rebuild the NotebookLM upload bundles.
 """
 
+import argparse
 import re
 import subprocess
 import shutil
@@ -50,10 +51,12 @@ TARGET_DIRS = [
 BASE_DIR = Path(__file__).resolve().parent
 
 # Number of pages per chunk when page-splitting is needed for CUDA OOM recovery.
-CHUNK_SIZE = 10
+# 5 pages per chunk is recommended for large slide PDFs (e.g. 1920x1080pt) on ~10 GiB VRAM.
+CHUNK_SIZE = 5
 DEFAULT_DPI = 144
 # DPI levels tried in sequence when CUDA OOM is detected (highest → lowest).
-DPI_RETRY_LEVELS = (144, 120, 96)
+# 48 DPI (1280x720) is the fallback for very large slide decks that OOM at higher DPI.
+DPI_RETRY_LEVELS = (144, 120, 96, 72, 48)
 
 BACKEND = "hybrid-auto-engine"
 CUDA_OOM_MARKERS = ("CUDA out of memory", "torch.OutOfMemoryError")
@@ -316,6 +319,17 @@ def process_pdf(pdf_file: Path, output_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dpi", type=int, default=None,
+                        help="Force a specific DPI for all conversions (e.g. --dpi 48). "
+                             "Skips the automatic DPI retry sequence.")
+    args = parser.parse_args()
+
+    if args.dpi is not None:
+        global DPI_RETRY_LEVELS
+        DPI_RETRY_LEVELS = (args.dpi,)
+        print(f"[DPI OVERRIDE] Using {args.dpi} DPI only.")
+
     print("Starting PDF -> Markdown conversion...")
 
     for dir_name in TARGET_DIRS:
